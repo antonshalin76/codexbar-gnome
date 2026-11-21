@@ -69,9 +69,11 @@ def _antigravity_usage(*, unmeasured: str | None = None):
                     ("gemini-weekly", "Gemini weekly", 22, 10080),
                     ("3p-5h", "Claude/GPT 5-hour", 33, 300),
                     ("gemini-5h", "Gemini 5-hour", 11, 300),
+                    ("3p-5h ", "Unrecognized quota", 99, 300),
                 )
             ],
-        }
+        },
+        indicator._credential_values({"XDG_SESSION_ID": "3"}),
     )
 
 
@@ -2210,17 +2212,39 @@ class IndicatorViewRedTests(unittest.TestCase):
                 _runtime_snapshot(
                     "codex",
                     "good",
-                    usage=indicator.Usage(extras=extras),
+                    usage=indicator.Usage(
+                        secondary=indicator.UsageWindow(11, 10080), extras=extras[:1]
+                    ),
                 ),
-                _runtime_snapshot("grok", "good", usage=_usage(21)),
-                _runtime_snapshot("claude", "good", usage=_usage(31), source="zai"),
+                _runtime_snapshot("grok", "good", usage=_usage(21, secondary=22)),
+                _runtime_snapshot(
+                    "claude",
+                    "good",
+                    usage=indicator.Usage(
+                        primary=indicator.UsageWindow(31, 300),
+                        secondary=indicator.UsageWindow(32, 10080),
+                        extras=extras[:1],
+                    ),
+                    source="zai",
+                ),
                 _runtime_snapshot("antigravity", "good", usage=_antigravity_usage()),
             )
         )
-        capped_rows = _visible_menu_labels(self.view)[: indicator.MAX_LIMIT_ROWS + 2]
-        self.assertEqual(len(capped_rows), indicator.MAX_LIMIT_ROWS + 2)
-        self.assertTrue(any("Grok Session" in row for row in capped_rows))
-        self.assertTrue(any("Claude (Z.AI) 5h" in row for row in capped_rows))
+        labels = _visible_menu_labels(self.view)
+        capped_rows = labels[: labels.index("Show details")]
+        self.assertEqual(
+            [row.split("  ")[-1] for row in capped_rows[:7]],
+            [
+                "Codex Week",
+                "Codex extra-0",
+                "Grok Session",
+                "Grok Week",
+                "Claude (Z.AI) 5h",
+                "Claude (Z.AI) 7d",
+                "Claude extra-0",
+            ],
+        )
+        self.assertEqual(len(capped_rows), indicator.MAX_LIMIT_ROWS + 4)
         self.assertEqual(sum("Antigravity " in row for row in capped_rows), 5)
 
     def test_bdd_v04_malformed_optional_reset_is_omitted_without_loop_failure(

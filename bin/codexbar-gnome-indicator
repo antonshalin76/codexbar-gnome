@@ -292,13 +292,13 @@ RUNTIME_LABELS = {
     "claude": "Claude",
     "antigravity": "Antigravity",
 }
-ANTIGRAVITY_QUOTAS = (
-    ("gemini-5h", "Gemini 5-hour"),
-    ("gemini-weekly", "Gemini weekly"),
-    ("3p-5h", "Claude 5-hour"),
-    ("3p-weekly", "Claude weekly"),
-    ("gemini-argon-wtu-weekly", "Gemini 4 Argon Weekly"),
-)
+ANTIGRAVITY_QUOTAS = {
+    "antigravity-quota-summary-gemini-5h": "Gemini 5-hour",
+    "antigravity-quota-summary-gemini-weekly": "Gemini weekly",
+    "antigravity-quota-summary-3p-5h": "Claude 5-hour",
+    "antigravity-quota-summary-3p-weekly": "Claude weekly",
+    "antigravity-quota-summary-gemini-argon-wtu-weekly": "Gemini 4 Argon Weekly",
+}
 DEFAULT_REFRESH_SECONDS = 300
 MIN_REFRESH_SECONDS = 30
 MAX_REFRESH_SECONDS = 86400
@@ -1396,7 +1396,8 @@ class ProviderGateway:
                     raise ProcessFailure(
                         "schema", f"extra rate window {title_key} must be a string"
                     )
-            raw_title = raw_extra.get("title") or raw_extra.get("id")
+            raw_id = raw_extra.get("id")
+            raw_title = raw_extra.get("title") or raw_id
             provider_title = (
                 sanitize_diagnostic(raw_title, sensitive_values)[:128]
                 if isinstance(raw_title, str) and raw_title
@@ -1410,11 +1411,7 @@ class ProviderGateway:
             parsed_extra = UsageExtra(
                 _parse_window(raw_extra["window"], sensitive_values),
                 provider_title=provider_title,
-                provider_id=(
-                    sanitize_diagnostic(raw_extra["id"], sensitive_values)[:128]
-                    if raw_extra.get("id")
-                    else None
-                ),
+                provider_id=raw_id if raw_id in ANTIGRAVITY_QUOTAS else None,
             )
             if usage_known and len(extras) < MAX_USAGE_EXTRAS:
                 extras.append(parsed_extra)
@@ -2156,8 +2153,8 @@ def _percent(window: UsageWindow | None) -> str:
 def _antigravity_windows(usage: Usage | None) -> list[tuple[str, UsageWindow | None]]:
     by_id = {extra.provider_id: extra.window for extra in usage.extras} if usage else {}
     return [
-        (name, by_id.get(f"antigravity-quota-summary-{suffix}"))
-        for suffix, name in ANTIGRAVITY_QUOTAS
+        (name, by_id.get(provider_id))
+        for provider_id, name in ANTIGRAVITY_QUOTAS.items()
     ]
 
 
@@ -2397,16 +2394,8 @@ class IndicatorView:
             len(rows) if runtime == "antigravity" else int(bool(rows))
             for runtime, _item, rows in runtime_groups
         ]
-        antigravity_row_count = next(
-            (
-                len(rows)
-                for runtime, _item, rows in runtime_groups
-                if runtime == "antigravity"
-            ),
-            0,
-        )
-        # Allow one standard Codex row and two each for Grok and Claude.
-        row_limit = max(MAX_LIMIT_ROWS, 5 + antigravity_row_count)
+        # The base cap already budgets the first reserved row for each provider.
+        row_limit = MAX_LIMIT_ROWS + sum(max(0, count - 1) for count in reserved_rows)
         reserved_for_later = sum(reserved_rows)
         for (runtime, item, item_rows), reserved in zip(
             runtime_groups, reserved_rows, strict=True
