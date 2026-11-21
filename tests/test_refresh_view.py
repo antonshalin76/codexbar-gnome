@@ -2213,19 +2213,12 @@ class IndicatorViewRedTests(unittest.TestCase):
                     "codex",
                     "good",
                     usage=indicator.Usage(
-                        secondary=indicator.UsageWindow(11, 10080), extras=extras[:1]
+                        secondary=indicator.UsageWindow(11, 10080), extras=extras[:3]
                     ),
                 ),
                 _runtime_snapshot("grok", "good", usage=_usage(21, secondary=22)),
                 _runtime_snapshot(
-                    "claude",
-                    "good",
-                    usage=indicator.Usage(
-                        primary=indicator.UsageWindow(31, 300),
-                        secondary=indicator.UsageWindow(32, 10080),
-                        extras=extras[:1],
-                    ),
-                    source="zai",
+                    "claude", "good", usage=_usage(31, secondary=32), source="zai"
                 ),
                 _runtime_snapshot("antigravity", "good", usage=_antigravity_usage()),
             )
@@ -2233,19 +2226,22 @@ class IndicatorViewRedTests(unittest.TestCase):
         labels = _visible_menu_labels(self.view)
         capped_rows = labels[: labels.index("Show details")]
         self.assertEqual(
-            [row.split("  ")[-1] for row in capped_rows[:7]],
+            [row.split("  ")[-1] for row in capped_rows],
             [
                 "Codex Week",
                 "Codex extra-0",
+                "Codex extra-1",
+                "Codex extra-2",
                 "Grok Session",
                 "Grok Week",
                 "Claude (Z.AI) 5h",
-                "Claude (Z.AI) 7d",
-                "Claude extra-0",
+                "Antigravity Gemini 5-hour",
+                "Antigravity Gemini weekly",
+                "Antigravity Claude 5-hour",
+                "Antigravity Claude weekly",
+                "Antigravity Gemini 4 Argon Weekly",
             ],
         )
-        self.assertEqual(len(capped_rows), indicator.MAX_LIMIT_ROWS + 4)
-        self.assertEqual(sum("Antigravity " in row for row in capped_rows), 5)
 
     def test_bdd_v04_malformed_optional_reset_is_omitted_without_loop_failure(
         self,
