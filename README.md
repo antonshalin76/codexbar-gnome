@@ -105,14 +105,13 @@ Current safe defaults:
 ```
 
 Enable `Poll Antigravity` and `Auto-refresh Antigravity` in the tray menu to show
-its limits. The `Ag` panel values show percentage **used**, in this order: Gemini
-Flash/Pro, Claude + GPT, and Gemini 4 Argon when its separate weekly quota is
-reported. The Antigravity CLI shows percentage **remaining**, so its values are
-complementary. Measured quota windows remain available in the menu and details.
-Windows marked as unmeasured by CodexBar are omitted instead of showing a
-misleading zero. Antigravity must have an authenticated source available to the
-CodexBar CLI. Live CLI quota reporting was verified with CodexBar 0.84.0 and
-`agy` 1.5.4.
+its limits. The `Ag` panel values show percentage **used** in this order:
+Gemini 5-hour, Gemini weekly, Claude 5-hour, Claude weekly, Gemini 4 Argon Weekly.
+The Claude values come from Antigravity's shared Claude/GPT quota. The CLI
+shows the complementary percentage **remaining**. Unavailable or unmeasured
+windows show `--` in the panel. The menu and details list measured windows.
+Antigravity must have an authenticated source available to the CodexBar CLI.
+Live CLI quota reporting was verified with CodexBar 0.84.0 and `agy` 1.5.4.
 
 Settings are replaced atomically by `GLib.file_set_contents_full` with
 `CONSISTENT` and `DURABLE` flags and mode `0600`. A malformed or unreadable

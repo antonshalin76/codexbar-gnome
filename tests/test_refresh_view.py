@@ -46,6 +46,35 @@ def _usage(percent: int, *, secondary: int | None = None):
     )
 
 
+def _antigravity_usage(*, unmeasured: str | None = None):
+    return indicator.ProviderGateway._regular_usage(
+        {
+            "primary": {"usedPercent": 45},
+            "secondary": {"usedPercent": 80},
+            "extraRateWindows": [
+                {
+                    "id": f"antigravity-quota-summary-{suffix}",
+                    "title": title,
+                    "usageKnown": suffix != unmeasured,
+                    "window": {"usedPercent": percent, "windowMinutes": minutes},
+                }
+                for suffix, title, percent, minutes in (
+                    ("3p-weekly", "Claude/GPT weekly", 44, 10080),
+                    (
+                        "gemini-argon-wtu-weekly",
+                        "Gemini 4 Argon weekly",
+                        94,
+                        10080,
+                    ),
+                    ("gemini-weekly", "Gemini weekly", 22, 10080),
+                    ("3p-5h", "Claude/GPT 5-hour", 33, 300),
+                    ("gemini-5h", "Gemini 5-hour", 11, 300),
+                )
+            ],
+        }
+    )
+
+
 def _success(runtime: str, percent: int, *, secondary: int | None = None):
     return indicator.RuntimeResult(
         runtime=runtime,
@@ -2005,21 +2034,39 @@ class IndicatorViewRedTests(unittest.TestCase):
                 _runtime_snapshot("codex", "pending"),
                 _runtime_snapshot("grok", "good", usage=_usage(12, secondary=34)),
                 _runtime_snapshot("claude", "error", error="offline"),
-                _runtime_snapshot(
-                    "antigravity", "good", usage=_usage(56, secondary=78)
-                ),
+                _runtime_snapshot("antigravity", "good", usage=_antigravity_usage()),
             )
         )
-        mixed_rows = _visible_menu_labels(self.view)[:6]
+        mixed_rows = _visible_menu_labels(self.view)[:9]
         self.assertEqual(mixed_rows[0], "Codex: pending")
         self.assertIn("Grok Session", mixed_rows[1])
         self.assertIn("Grok Week", mixed_rows[2])
         self.assertEqual(mixed_rows[3], "Claude: ERROR: offline")
-        self.assertIn("Antigravity Gemini", mixed_rows[4])
-        self.assertIn("Antigravity Claude + GPT", mixed_rows[5])
+        self.assertEqual(
+            [row.split("  ")[-1] for row in mixed_rows[4:]],
+            [
+                "Antigravity Gemini 5-hour",
+                "Antigravity Gemini weekly",
+                "Antigravity Claude 5-hour",
+                "Antigravity Claude weekly",
+                "Antigravity Gemini 4 Argon Weekly",
+            ],
+        )
         details = self.view.show_details()
-        self.assertIn("Antigravity Gemini: 56%", _dialog_text(details))
-        self.assertIn("Antigravity Claude + GPT: 78%", _dialog_text(details))
+        self.assertEqual(
+            [
+                line
+                for line in _dialog_text(details).splitlines()
+                if line.startswith("Antigravity ")
+            ],
+            [
+                "Antigravity Gemini 5-hour: 11%",
+                "Antigravity Gemini weekly: 22%",
+                "Antigravity Claude 5-hour: 33%",
+                "Antigravity Claude weekly: 44%",
+                "Antigravity Gemini 4 Argon Weekly: 94%",
+            ],
+        )
 
         self.view.render(
             _snapshot(_runtime_snapshot("codex", "good", usage=indicator.Usage()))
@@ -2041,62 +2088,73 @@ class IndicatorViewRedTests(unittest.TestCase):
         self.view.render(
             _snapshot(
                 _runtime_snapshot("codex", "good", usage=_usage(1, secondary=37)),
-                _runtime_snapshot("grok", "stale", usage=_usage(12), error="429"),
+                _runtime_snapshot(
+                    "grok", "stale", usage=_usage(12, secondary=34), error="429"
+                ),
                 _runtime_snapshot(
                     "claude", "good", usage=_usage(18, secondary=96), source="zai"
                 ),
-                _runtime_snapshot(
-                    "antigravity", "good", usage=_usage(45, secondary=80)
-                ),
+                _runtime_snapshot("antigravity", "good", usage=_antigravity_usage()),
             )
         )
         self.assertEqual(
-            self.panel.labels[-1][0], "CxW 37%  GkS 12%  Cl 18%/96%  Ag 45%/80% !"
+            self.panel.labels[-1][0],
+            "CxW 37%  GkS 12%  Cl 18%/96%  Ag 11%/22%/33%/44%/94% !",
         )
         self.assertEqual(
             self.panel.labels[-1][1],
-            "CxW 100%  GkS 100%  Cl 100%/100%  Ag 100%/100% !",
+            "CxW 100%  GkS 100%  Cl 100%/100%  Ag 100%/100%/100%/100%/100% !",
+        )
+        self.assertTrue(
+            any(
+                "Antigravity Gemini 4 Argon Weekly" in row
+                for row in _visible_menu_labels(self.view)
+            )
         )
 
-        for extra_id, known, expected in (
+        for absent, label, expected in (
+            ("gemini-weekly", "Gemini weekly", "Ag 11%/--/33%/44%/94%"),
             (
-                "antigravity-quota-summary-gemini-argon-wtu-weekly",
-                True,
-                "Ag 45%/80%/94%",
+                "gemini-argon-wtu-weekly",
+                "Gemini 4 Argon Weekly",
+                "Ag 11%/22%/33%/44%/--",
             ),
-            ("another-model-weekly", True, "Ag 45%/80%"),
-            ("antigravity-quota-summary-gemini-argon-wtu-weekly", False, "Ag 45%/80%"),
         ):
-            with self.subTest(extra_id=extra_id, usageKnown=known):
-                usage = indicator.ProviderGateway._regular_usage(
-                    {
-                        "primary": {"usedPercent": 45},
-                        "secondary": {"usedPercent": 80},
-                        "extraRateWindows": [
-                            {
-                                "id": extra_id,
-                                "title": "Gemini 4 Argon weekly",
-                                "usageKnown": known,
-                                "window": {"usedPercent": 94, "windowMinutes": 10080},
-                            }
-                        ],
-                    }
-                )
+            with self.subTest(absent=absent):
                 self.view.render(
-                    _snapshot(_runtime_snapshot("antigravity", "good", usage=usage))
-                )
-                self.assertEqual(self.panel.labels[-1][0], expected)
-                self.assertEqual(
-                    self.panel.labels[-1][1],
-                    "Ag " + "/".join(["100%"] * expected.count("%")),
-                )
-                if known:
-                    self.assertTrue(
-                        any(
-                            "94%" in row and "Gemini 4 Argon weekly" in row
-                            for row in _visible_menu_labels(self.view)
-                        )
+                    _snapshot(
+                        _runtime_snapshot(
+                            "codex", "good", usage=_usage(1, secondary=37)
+                        ),
+                        _runtime_snapshot(
+                            "grok", "good", usage=_usage(12, secondary=34)
+                        ),
+                        _runtime_snapshot(
+                            "claude", "good", usage=_usage(18, secondary=96)
+                        ),
+                        _runtime_snapshot(
+                            "antigravity",
+                            "good",
+                            usage=_antigravity_usage(unmeasured=absent),
+                        ),
                     )
+                )
+                self.assertEqual(self.panel.labels[-1][0].split("  ")[-1], expected)
+                self.assertEqual(
+                    self.panel.labels[-1][1].split("  ")[-1],
+                    "Ag 100%/100%/100%/100%/100%",
+                )
+                antigravity_rows = [
+                    row
+                    for row in _visible_menu_labels(self.view)
+                    if "  Antigravity " in row
+                ]
+                self.assertEqual(len(antigravity_rows), 4)
+                self.assertFalse(any(label in row for row in antigravity_rows))
+                self.assertNotIn(label, _dialog_text(self.view.show_details()))
+
+        self.view.render(_snapshot(_runtime_snapshot("antigravity", "pending")))
+        self.assertEqual(self.panel.labels[-1][0], "Ag --/--/--/--/--")
 
         self.view.render(_snapshot(_runtime_snapshot("grok", "error", error="offline")))
         self.assertEqual(self.panel.labels[-1][0], "GkS -- !")
@@ -2156,12 +2214,14 @@ class IndicatorViewRedTests(unittest.TestCase):
                 ),
                 _runtime_snapshot("grok", "good", usage=_usage(21)),
                 _runtime_snapshot("claude", "good", usage=_usage(31), source="zai"),
+                _runtime_snapshot("antigravity", "good", usage=_antigravity_usage()),
             )
         )
-        capped_rows = _visible_menu_labels(self.view)[: indicator.MAX_LIMIT_ROWS]
-        self.assertEqual(len(capped_rows), indicator.MAX_LIMIT_ROWS)
+        capped_rows = _visible_menu_labels(self.view)[: indicator.MAX_LIMIT_ROWS + 2]
+        self.assertEqual(len(capped_rows), indicator.MAX_LIMIT_ROWS + 2)
         self.assertTrue(any("Grok Session" in row for row in capped_rows))
         self.assertTrue(any("Claude (Z.AI) 5h" in row for row in capped_rows))
+        self.assertEqual(sum("Antigravity " in row for row in capped_rows), 5)
 
     def test_bdd_v04_malformed_optional_reset_is_omitted_without_loop_failure(
         self,
@@ -2375,9 +2435,22 @@ class IndicatorViewRedTests(unittest.TestCase):
                 "antigravity",
                 "good",
                 usage=indicator.Usage(
-                    primary=window(40),
-                    secondary=window(41),
-                    extras=(indicator.UsageExtra(window=window(42)),),
+                    extras=tuple(
+                        indicator.UsageExtra(
+                            window=window(percent),
+                            provider_id=f"antigravity-quota-summary-{suffix}",
+                        )
+                        for percent, suffix in enumerate(
+                            (
+                                "gemini-5h",
+                                "gemini-weekly",
+                                "3p-5h",
+                                "3p-weekly",
+                                "gemini-argon-wtu-weekly",
+                            ),
+                            start=40,
+                        )
+                    ),
                 ),
             ),
         )
@@ -2387,7 +2460,7 @@ class IndicatorViewRedTests(unittest.TestCase):
             for row in indicator.IndicatorView._normal_rows(runtime, now=now)
         ]
 
-        self.assertEqual(len(rows), 11)
+        self.assertEqual(len(rows), 13)
         self.assertTrue(
             all(row.endswith(" · resets Sep 11 at 4:58\u202fPM") for row in rows)
         )

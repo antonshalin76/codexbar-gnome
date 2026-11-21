@@ -292,6 +292,13 @@ RUNTIME_LABELS = {
     "claude": "Claude",
     "antigravity": "Antigravity",
 }
+ANTIGRAVITY_QUOTAS = (
+    ("gemini-5h", "Gemini 5-hour"),
+    ("gemini-weekly", "Gemini weekly"),
+    ("3p-5h", "Claude 5-hour"),
+    ("3p-weekly", "Claude weekly"),
+    ("gemini-argon-wtu-weekly", "Gemini 4 Argon Weekly"),
+)
 DEFAULT_REFRESH_SECONDS = 300
 MIN_REFRESH_SECONDS = 30
 MAX_REFRESH_SECONDS = 86400
@@ -2146,6 +2153,14 @@ def _percent(window: UsageWindow | None) -> str:
     return "--" if window is None else f"{window.percent}%"
 
 
+def _antigravity_windows(usage: Usage | None) -> list[tuple[str, UsageWindow | None]]:
+    by_id = {extra.provider_id: extra.window for extra in usage.extras} if usage else {}
+    return [
+        (name, by_id.get(f"antigravity-quota-summary-{suffix}"))
+        for suffix, name in ANTIGRAVITY_QUOTAS
+    ]
+
+
 class IndicatorView:
     def __init__(
         self,
@@ -2250,17 +2265,11 @@ class IndicatorView:
         windows: list[tuple[str, UsageWindow]] = []
         if runtime.runtime == "codex" and runtime.usage.secondary is not None:
             windows.append(("Codex Week", runtime.usage.secondary))
-        elif runtime.runtime in {"grok", "antigravity"}:
-            label = RUNTIME_LABELS[runtime.runtime]
-            primary, secondary = (
-                ("Gemini", "Claude + GPT")
-                if runtime.runtime == "antigravity"
-                else ("Session", "Week")
-            )
+        elif runtime.runtime == "grok":
             if runtime.usage.primary is not None:
-                windows.append((f"{label} {primary}", runtime.usage.primary))
+                windows.append(("Grok Session", runtime.usage.primary))
             if runtime.usage.secondary is not None:
-                windows.append((f"{label} {secondary}", runtime.usage.secondary))
+                windows.append(("Grok Week", runtime.usage.secondary))
         elif runtime.runtime == "claude":
             if runtime.usage.primary is not None:
                 name = (
@@ -2270,11 +2279,20 @@ class IndicatorView:
             if runtime.usage.secondary is not None:
                 name = "Claude (Z.AI) 7d" if runtime.source == "zai" else "Claude Week"
                 windows.append((name, runtime.usage.secondary))
-        for extra in runtime.usage.extras:
-            title = extra.provider_title or (
-                "Monthly" if extra.slot == "tertiary" else "Extra"
+        if runtime.runtime == "antigravity":
+            windows.extend(
+                (f"Antigravity {name}", window)
+                for name, window in _antigravity_windows(runtime.usage)
+                if window is not None
             )
-            windows.append((f"{RUNTIME_LABELS[runtime.runtime]} {title}", extra.window))
+        else:
+            for extra in runtime.usage.extras:
+                title = extra.provider_title or (
+                    "Monthly" if extra.slot == "tertiary" else "Extra"
+                )
+                windows.append(
+                    (f"{RUNTIME_LABELS[runtime.runtime]} {title}", extra.window)
+                )
         rows = []
         for name, window in windows:
             reset_text = _format_reset(window, now=now)
@@ -2292,18 +2310,18 @@ class IndicatorView:
     def _detail_rows(runtime: RuntimeSnapshot) -> list[str]:
         if runtime.usage is None:
             return []
+        if runtime.runtime == "antigravity":
+            return [
+                f"Antigravity {name}: {_percent(window)}"
+                for name, window in _antigravity_windows(runtime.usage)
+                if window is not None
+            ]
         owner = (
             "Claude (Z.AI)"
             if runtime.runtime == "claude" and runtime.source == "zai"
             else RUNTIME_LABELS[runtime.runtime]
         )
-        names = (
-            ("Gemini", "Claude + GPT")
-            if runtime.runtime == "antigravity"
-            else ("5h", "7d")
-            if runtime.source == "zai"
-            else ("session", "weekly")
-        )
+        names = ("5h", "7d") if runtime.source == "zai" else ("session", "weekly")
         rows = [
             sanitize_diagnostic(f"{owner} {name}: {window.percent}%")
             for name, window in zip(
@@ -2343,8 +2361,13 @@ class IndicatorView:
             elif runtime == "grok":
                 value = usage.primary if usage is not None else None
                 tokens.append(f"GkS {'100%' if guide else _percent(value)}")
+            elif runtime == "antigravity":
+                values = "/".join(
+                    "100%" if guide else _percent(window)
+                    for _name, window in _antigravity_windows(usage)
+                )
+                tokens.append(f"Ag {values}")
             else:
-                prefix = "Cl" if runtime == "claude" else "Ag"
                 primary = usage.primary if usage is not None else None
                 secondary = usage.secondary if usage is not None else None
                 values = (
@@ -2352,19 +2375,7 @@ class IndicatorView:
                     if guide
                     else f"{_percent(primary)}/{_percent(secondary)}"
                 )
-                if runtime == "antigravity" and usage is not None:
-                    argon = next(
-                        (
-                            extra.window
-                            for extra in usage.extras
-                            if extra.provider_id
-                            == "antigravity-quota-summary-gemini-argon-wtu-weekly"
-                        ),
-                        None,
-                    )
-                    if argon is not None:
-                        values += f"/{'100%' if guide else _percent(argon)}"
-                tokens.append(f"{prefix} {values}")
+                tokens.append(f"Cl {values}")
         return tokens, problem
 
     def render(self, snapshot: ViewSnapshot) -> None:
@@ -2382,18 +2393,32 @@ class IndicatorView:
             for runtime in RUNTIMES
             if (item := by_runtime.get(runtime)) is not None
         ]
-        remaining_groups = sum(bool(rows) for _runtime, _item, rows in runtime_groups)
-        for runtime, item, item_rows in runtime_groups:
-            reserved_for_later = remaining_groups - bool(item_rows)
+        reserved_rows = [
+            len(rows) if runtime == "antigravity" else int(bool(rows))
+            for runtime, _item, rows in runtime_groups
+        ]
+        antigravity_row_count = next(
+            (
+                len(rows)
+                for runtime, _item, rows in runtime_groups
+                if runtime == "antigravity"
+            ),
+            0,
+        )
+        # Allow one standard Codex row and two each for Grok and Claude.
+        row_limit = max(MAX_LIMIT_ROWS, 5 + antigravity_row_count)
+        reserved_for_later = sum(reserved_rows)
+        for (runtime, item, item_rows), reserved in zip(
+            runtime_groups, reserved_rows, strict=True
+        ):
+            reserved_for_later -= reserved
             available_rows = max(
                 0,
-                MAX_LIMIT_ROWS - normal_row_count - reserved_for_later,
+                row_limit - normal_row_count - reserved_for_later,
             )
             visible_rows = item_rows[:available_rows]
             labels.extend(visible_rows)
             normal_row_count += len(visible_rows)
-            if item_rows:
-                remaining_groups -= 1
             state: str | None = None
             if item.state == "pending":
                 state = f"{RUNTIME_LABELS[runtime]}: pending"
