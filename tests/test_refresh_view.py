@@ -61,8 +61,8 @@ def _antigravity_usage(*, unmeasured: str | None = None):
                 for suffix, title, percent, minutes in (
                     ("3p-weekly", "Claude/GPT weekly", 44, 10080),
                     (
-                        "gemini-argon-wtu-weekly",
-                        "Gemini 4 Argon weekly",
+                        "gemini-external-month",
+                        "Gemini external month",
                         94,
                         10080,
                     ),
@@ -2051,7 +2051,7 @@ class IndicatorViewRedTests(unittest.TestCase):
                 "Antigravity Gemini weekly",
                 "Antigravity Claude 5-hour",
                 "Antigravity Claude weekly",
-                "Antigravity Gemini 4 Argon Weekly",
+                "Antigravity Gemini external month",
             ],
         )
         details = self.view.show_details()
@@ -2066,7 +2066,7 @@ class IndicatorViewRedTests(unittest.TestCase):
                 "Antigravity Gemini weekly: 22%",
                 "Antigravity Claude 5-hour: 33%",
                 "Antigravity Claude weekly: 44%",
-                "Antigravity Gemini 4 Argon Weekly: 94%",
+                "Antigravity Gemini external month: 94%",
             ],
         )
 
@@ -2109,7 +2109,7 @@ class IndicatorViewRedTests(unittest.TestCase):
         )
         self.assertTrue(
             any(
-                "Antigravity Gemini 4 Argon Weekly" in row
+                "Antigravity Gemini external month" in row
                 for row in _visible_menu_labels(self.view)
             )
         )
@@ -2117,8 +2117,8 @@ class IndicatorViewRedTests(unittest.TestCase):
         for absent, label, expected in (
             ("gemini-weekly", "Gemini weekly", "Ag 11%/--/33%/44%/94%"),
             (
-                "gemini-argon-wtu-weekly",
-                "Gemini 4 Argon Weekly",
+                "gemini-external-month",
+                "Gemini external month",
                 "Ag 11%/22%/33%/44%/--",
             ),
         ):
@@ -2239,7 +2239,7 @@ class IndicatorViewRedTests(unittest.TestCase):
                 "Antigravity Gemini weekly",
                 "Antigravity Claude 5-hour",
                 "Antigravity Claude weekly",
-                "Antigravity Gemini 4 Argon Weekly",
+                "Antigravity Gemini external month",
             ],
         )
 
@@ -2307,49 +2307,49 @@ class IndicatorViewRedTests(unittest.TestCase):
                 "same local day",
                 datetime.fromisoformat("2026-09-11T08:58:00+00:00"),
                 datetime(2026, 9, 11, 12, 0, tzinfo=irkutsk),
-                "4:58\u202fPM",
+                "16:58",
             ),
             (
                 "equivalent source offset",
                 datetime.fromisoformat("2026-09-11T14:58:00+06:00"),
                 datetime(2026, 9, 11, 12, 0, tzinfo=irkutsk),
-                "4:58\u202fPM",
+                "16:58",
             ),
             (
                 "tomorrow after local conversion",
                 datetime.fromisoformat("2026-09-04T20:28:00+00:00"),
                 datetime(2026, 9, 4, 23, 30, tzinfo=irkutsk),
-                "tomorrow, 4:28\u202fAM",
+                "tomorrow, 04:28",
             ),
             (
                 "later date",
                 datetime.fromisoformat("2026-09-11T08:58:00+00:00"),
                 datetime(2026, 9, 4, 12, 0, tzinfo=irkutsk),
-                "Sep 11 at 4:58\u202fPM",
+                "Sep 11 at 16:58",
             ),
             (
                 "tomorrow across year boundary",
                 datetime.fromisoformat("2026-12-31T16:10:00+00:00"),
                 datetime(2026, 12, 31, 23, 50, tzinfo=irkutsk),
-                "tomorrow, 12:10\u202fAM",
+                "tomorrow, 00:10",
             ),
             (
                 "later date across year boundary",
                 datetime.fromisoformat("2027-01-01T16:15:00+00:00"),
                 datetime(2026, 12, 31, 12, 0, tzinfo=irkutsk),
-                "Jan 2 at 12:15\u202fAM",
+                "Jan 2 at 00:15",
             ),
             (
                 "DST transition",
                 datetime.fromisoformat("2026-03-08T07:30:00+00:00"),
                 datetime(2026, 3, 8, 0, 30, tzinfo=new_york),
-                "3:30\u202fAM",
+                "03:30",
             ),
             (
                 "noon",
                 datetime.fromisoformat("2026-09-11T04:00:00+00:00"),
                 datetime(2026, 9, 11, 9, 0, tzinfo=irkutsk),
-                "12:00\u202fPM",
+                "12:00",
             ),
         )
         for name, reset_at, now, expected in cases:
@@ -2466,7 +2466,7 @@ class IndicatorViewRedTests(unittest.TestCase):
                                 "gemini-weekly",
                                 "3p-5h",
                                 "3p-weekly",
-                                "gemini-argon-wtu-weekly",
+                                "gemini-external-month",
                             ),
                             start=40,
                         )
@@ -2481,9 +2481,7 @@ class IndicatorViewRedTests(unittest.TestCase):
         ]
 
         self.assertEqual(len(rows), 13)
-        self.assertTrue(
-            all(row.endswith(" · resets Sep 11 at 4:58\u202fPM") for row in rows)
-        )
+        self.assertTrue(all(row.endswith(" · resets Sep 11 at 16:58") for row in rows))
 
     def test_bdd_v05_details_dialog_is_native_nonmodal_and_main_loop_remains_live(
         self,

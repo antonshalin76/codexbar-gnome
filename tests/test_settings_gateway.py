@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -1286,7 +1286,7 @@ class ProviderGatewayContractTests(_GatewayTestCase):
                     result.usage.primary,
                     now=datetime.fromisoformat("2029-12-30T00:00:00+00:00"),
                 )
-                self.assertEqual(rendered, "Jan 1 at 12:00\u202fAM")
+                self.assertEqual(rendered, "Jan 1 at 00:00")
                 self.assertNotEqual(rendered, "provider-specific wording")
 
         self.write_claude_settings(
@@ -1305,7 +1305,7 @@ class ProviderGatewayContractTests(_GatewayTestCase):
             result.usage.primary,
             now=datetime.fromisoformat("2029-12-30T00:00:00+00:00"),
         )
-        self.assertEqual(rendered, "Jan 1 at 12:00\u202fAM")
+        self.assertEqual(rendered, "Jan 1 at 00:00")
         self.assertNotEqual(rendered, "provider-specific wording")
 
     def test_bdd_p06_supported_strings_are_redacted_and_bounded(self) -> None:
@@ -1847,6 +1847,144 @@ print(json.dumps([{{
             gateway.close()
             worker.join(timeout=5)
 
+    def test_bdd_p04_gemini_external_month_replaces_argon(self) -> None:
+        exhausted = indicator.gemini_external_window_from_body(
+            json.dumps(
+                {
+                    "remainingPercentage": 0,
+                    "resetTime": "2027-01-01T08:00:00Z",
+                    "modelUsages": [{"usedPercentage": 40}],
+                }
+            ).encode()
+        )
+        self.assertIsNotNone(exhausted)
+        self.assertEqual(exhausted.percent, 100)
+        self.assertIsNone(exhausted.window_minutes)
+        self.assertEqual(exhausted.reset_at, datetime(2027, 1, 1, 8, tzinfo=UTC))
+        fractional = indicator.gemini_external_window_from_body(
+            b'{"remainingPercentage": 0.3}'
+        )
+        self.assertIsNotNone(fractional)
+        self.assertEqual(fractional.percent, 100)
+        self.assertIsNone(fractional.reset_at)
+        blank = indicator.gemini_external_window_from_body(
+            b'{"remainingPercentage": 25, "resetTime": "   "}'
+        )
+        self.assertIsNotNone(blank)
+        self.assertEqual(blank.percent, 75)
+        self.assertIsNone(blank.reset_at)
+        self.assertIsNone(
+            indicator.gemini_external_window_from_body(
+                b'{"resetTime": "2027-01-01T08:00:00Z"}'
+            )
+        )
+        self.assertIsNone(
+            indicator.gemini_external_window_from_body(
+                b'{"remainingPercentage": 10, "resetTime": "tomorrow"}'
+            )
+        )
+        self.assertIsNone(
+            indicator.gemini_external_window_from_body(b'{"remainingPercentage": true}')
+        )
+
+        seen_tokens: list[str] = []
+
+        def reject_body(token: str) -> bytes:
+            seen_tokens.append(token)
+            raise AssertionError("body reader called")
+
+        self.assertIsNone(
+            indicator.assemble_gemini_external_month(
+                token_reader=lambda: "bad token",
+                body_reader=reject_body,
+            )
+        )
+        self.assertEqual(seen_tokens, [])
+        secret = "ya29.test-token"
+
+        def explode(_token: str) -> bytes:
+            raise RuntimeError(secret)
+
+        self.assertIsNone(
+            indicator.assemble_gemini_external_month(
+                token_reader=lambda: secret,
+                body_reader=explode,
+            )
+        )
+        self.assertIsNone(
+            indicator._GeminiExternalNoRedirect().redirect_request(
+                None, None, 302, "Found", {}, "https://evil.example/"
+            )
+        )
+
+        payload = [
+            {
+                "provider": "antigravity",
+                "usage": {
+                    "extraRateWindows": [
+                        {
+                            "id": "antigravity-quota-summary-gemini-5h",
+                            "title": "Gemini 5-hour",
+                            "window": {"usedPercent": 11},
+                        },
+                        {
+                            "id": "antigravity-quota-summary-gemini-argon-wtu-weekly",
+                            "title": "Gemini 4 Argon Weekly",
+                            "window": {"usedPercent": 7},
+                        },
+                    ],
+                },
+            }
+        ]
+        reads: list[str] = []
+        external = indicator.UsageWindow(
+            percent=100,
+            reset_at=datetime(2027, 1, 1, 8, tzinfo=UTC),
+        )
+
+        def reader() -> indicator.UsageWindow:
+            reads.append("read")
+            return external
+
+        gateway = indicator.ProviderGateway(
+            RecordingExecutor(self.binary, payloads={"antigravity": payload}),
+            claude_settings_path=self.claude_settings,
+            gemini_external_reader=reader,
+        )
+        codex = gateway.fetch("codex")
+        self.assertIsInstance(codex, indicator.RuntimeResult)
+        self.assertEqual(reads, [])
+        result = gateway.fetch("antigravity")
+        self.assertIsInstance(result, indicator.RuntimeResult)
+        self.assertEqual(reads, ["read"])
+        shown = dict(indicator._antigravity_windows(result.usage))
+        self.assertEqual(shown["Gemini 5-hour"].percent, 11)
+        self.assertEqual(shown["Gemini external month"].percent, 100)
+        self.assertEqual(shown["Gemini external month"].reset_at, external.reset_at)
+        self.assertIsNone(shown["Gemini weekly"])
+        self.assertNotIn("Argon", " ".join(shown))
+        argon = [
+            extra
+            for extra in result.usage.extras
+            if extra.provider_title and "Argon" in extra.provider_title
+        ]
+        self.assertEqual([extra.provider_id for extra in argon], [None])
+        self.assertNotIn(secret, repr(result))
+
+        def fail_reader() -> indicator.UsageWindow:
+            raise RuntimeError(secret)
+
+        kept = indicator.ProviderGateway(
+            RecordingExecutor(self.binary, payloads={"antigravity": payload}),
+            claude_settings_path=self.claude_settings,
+            gemini_external_reader=fail_reader,
+        ).fetch("antigravity")
+        self.assertIsInstance(kept, indicator.RuntimeResult)
+        self.assertIsNone(
+            dict(indicator._antigravity_windows(kept.usage))["Gemini external month"]
+        )
+        self.assertNotIn(secret, repr(kept))
+
 
 class ZaiRoutingContractTests(_GatewayTestCase):
     def test_bdd_z01_exact_https_origin_routes_to_zai_regardless_of_path(self) -> None:
@@ -2129,10 +2267,11 @@ class ZaiRoutingContractTests(_GatewayTestCase):
             elif isinstance(node, ast.Constant) and node.value == "curl":
                 curl_constants.add(node.value)
 
+        # Gemini external month is the one stdlib GET. Provider quota still
+        # has no requests, httpx, socket, or curl path.
+        self.assertIn("urllib.request", imported_modules)
         self.assertTrue(
-            imported_modules.isdisjoint(
-                {"urllib.request", "requests", "httpx", "socket"}
-            ),
+            imported_modules.isdisjoint({"requests", "httpx", "socket"}),
             imported_modules,
         )
         self.assertEqual(curl_constants, set())

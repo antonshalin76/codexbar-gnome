@@ -34,17 +34,17 @@ sh install.sh
 gtk-launch codexbar-gnome-indicator
 ```
 
-Release `0.1.3` contains these downloadable artifacts:
+Release `0.1.4` contains these downloadable artifacts:
 
-- `codexbar-gnome-0.1.3.tar.gz`
-- `codexbar-gnome-0.1.3.tar.gz.sha256`
+- `codexbar-gnome-0.1.4.tar.gz`
+- `codexbar-gnome-0.1.4.tar.gz.sha256`
 
 Verify and install a downloaded release:
 
 ```bash
-sha256sum -c codexbar-gnome-0.1.3.tar.gz.sha256
-tar -xzf codexbar-gnome-0.1.3.tar.gz
-cd codexbar-gnome-0.1.3
+sha256sum -c codexbar-gnome-0.1.4.tar.gz.sha256
+tar -xzf codexbar-gnome-0.1.4.tar.gz
+cd codexbar-gnome-0.1.4
 sh install.sh
 ```
 
@@ -106,8 +106,12 @@ Current safe defaults:
 
 Enable `Poll Antigravity` and `Auto-refresh Antigravity` in the tray menu to show
 its limits. The `Ag` panel values show percentage **used** in this order:
-Gemini 5-hour, Gemini weekly, Claude 5-hour, Claude weekly, Gemini 4 Argon Weekly.
-The Claude values come from Antigravity's shared Claude/GPT quota. The `agy`
+Gemini 5-hour, Gemini weekly, Claude 5-hour, Claude weekly, Gemini external month.
+The Claude values come from Antigravity's shared Claude/GPT quota. The fifth
+value is the Google AI Ultra monthly allowance for external harnesses such as
+Pi. The indicator reads Pi's `google-ai-ultra` login and shows percentage
+**used**, computed as 100 minus `remainingPercentage`. A missing reading stays
+`--`. The `agy`
 CLI reports percentage **remaining**, and CodexBar JSON reports percentage
 **used**. Unavailable or unmeasured windows show `--` in the panel. The menu
 and details list measured windows.
@@ -202,11 +206,11 @@ Inspect the publication plan without creating a tag or GitHub resource:
 
 ```bash
 scripts/publish-release.sh --dry-run \
-  --archive dist/codexbar-gnome-0.1.3.tar.gz \
-  --checksum dist/codexbar-gnome-0.1.3.tar.gz.sha256
+  --archive dist/codexbar-gnome-0.1.4.tar.gz \
+  --checksum dist/codexbar-gnome-0.1.4.tar.gz.sha256
 ```
 
-Publication creates an annotated `v0.1.3` tag and a draft GitHub release,
+Publication creates an annotated `v0.1.4` tag and a draft GitHub release,
 uploads and verifies both artifacts, then publishes. A failure before
 publication rolls back only resources created by that invocation. A verified
 existing release is treated as an idempotent success; foreign or mismatched

@@ -17,6 +17,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -297,8 +299,16 @@ ANTIGRAVITY_QUOTAS = {
     "antigravity-quota-summary-gemini-weekly": "Gemini weekly",
     "antigravity-quota-summary-3p-5h": "Claude 5-hour",
     "antigravity-quota-summary-3p-weekly": "Claude weekly",
-    "antigravity-quota-summary-gemini-argon-wtu-weekly": "Gemini 4 Argon Weekly",
+    "antigravity-quota-summary-gemini-external-month": "Gemini external month",
 }
+GEMINI_EXTERNAL_QUOTA_ID = "antigravity-quota-summary-gemini-external-month"
+GEMINI_EXTERNAL_QUOTA_URL = (
+    "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota"
+)
+GEMINI_EXTERNAL_PROVIDER = "google-ai-ultra"
+_GEMINI_EXTERNAL_TIMEOUT = 15
+_GEMINI_EXTERNAL_BODY_CAP = 256 * 1024
+_GEMINI_EXTERNAL_TOKEN_CAP = 8 * 1024
 DEFAULT_REFRESH_SECONDS = 300
 MIN_REFRESH_SECONDS = 30
 MAX_REFRESH_SECONDS = 86400
@@ -1184,6 +1194,142 @@ def _parse_window(
     )
 
 
+def _bearer_rejected(token: str) -> bool:
+    if token == "":
+        return True
+    return any(
+        char.isspace() or ord(char) < 0x20 or ord(char) == 0x7F for char in token
+    )
+
+
+def gemini_external_window_from_body(body: bytes) -> UsageWindow | None:
+    if len(body) > _GEMINI_EXTERNAL_BODY_CAP:
+        return None
+    try:
+        payload = json.loads(body)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or "remainingPercentage" not in payload:
+        return None
+    remaining = payload["remainingPercentage"]
+    if isinstance(remaining, bool) or not isinstance(remaining, (int, float)):
+        return None
+    if isinstance(remaining, float) and not math.isfinite(remaining):
+        return None
+    try:
+        used = int(
+            (Decimal(100) - Decimal(str(remaining))).quantize(
+                Decimal(1), rounding=ROUND_HALF_UP
+            )
+        )
+    except (InvalidOperation, ValueError):
+        return None
+    reset_at: datetime | None = None
+    if "resetTime" in payload and payload["resetTime"] is not None:
+        reset_time = payload["resetTime"]
+        if not isinstance(reset_time, str):
+            return None
+        candidate = reset_time.strip()
+        if candidate:
+            if len(candidate) > 128:
+                return None
+            if candidate.endswith("Z"):
+                candidate = candidate[:-1] + "+00:00"
+            try:
+                reset_at = datetime.fromisoformat(candidate)
+            except ValueError:
+                return None
+            if reset_at.tzinfo is None or reset_at.utcoffset() is None:
+                return None
+    return UsageWindow(_normalized_percent(used), reset_at=reset_at)
+
+
+class _GeminiExternalNoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def read_pi_google_ai_ultra_token() -> str | None:
+    pi = shutil.which("pi")
+    if not pi:
+        return None
+    try:
+        completed = subprocess.run(
+            [
+                pi,
+                "auth",
+                "print-bearer-token",
+                "--provider",
+                GEMINI_EXTERNAL_PROVIDER,
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=_GEMINI_EXTERNAL_TIMEOUT,
+            check=False,
+            start_new_session=True,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    try:
+        line = (
+            completed.stdout[:_GEMINI_EXTERNAL_TOKEN_CAP]
+            .split(b"\n", 1)[0]
+            .decode("utf-8")
+        )
+    except UnicodeDecodeError:
+        return None
+    token = line.removesuffix("\r").strip()
+    if _bearer_rejected(token):
+        return None
+    return token
+
+
+def fetch_google_ai_ultra_body(token: str) -> bytes | None:
+    opener = urllib.request.build_opener(_GeminiExternalNoRedirect)
+    request = urllib.request.Request(
+        GEMINI_EXTERNAL_QUOTA_URL,
+        headers={"Accept": "application/json", "Authorization": "Bearer " + token},
+        method="GET",
+    )
+    try:
+        with opener.open(request, timeout=_GEMINI_EXTERNAL_TIMEOUT) as response:
+            status = response.getcode()
+            body = response.read(_GEMINI_EXTERNAL_BODY_CAP + 1)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+    if status is None or status < 200 or status > 299:
+        return None
+    if len(body) > _GEMINI_EXTERNAL_BODY_CAP:
+        return None
+    return body
+
+
+def assemble_gemini_external_month(
+    token_reader: Callable[[], str | None] = read_pi_google_ai_ultra_token,
+    body_reader: Callable[[str], bytes | None] = fetch_google_ai_ultra_body,
+) -> UsageWindow | None:
+    try:
+        token = token_reader()
+    except Exception:  # noqa: BLE001 - a login failure omits this window only
+        return None
+    if not isinstance(token, str) or _bearer_rejected(token):
+        return None
+    try:
+        body = body_reader(token)
+    except Exception:  # noqa: BLE001 - a quota failure omits this window only
+        return None
+    if not isinstance(body, (bytes, bytearray)):
+        return None
+    return gemini_external_window_from_body(bytes(body))
+
+
+def read_gemini_external_month() -> UsageWindow | None:
+    return assemble_gemini_external_month()
+
+
 def _is_zai_origin(value: object) -> bool:
     if not isinstance(value, str) or value != value.strip() or re.search(r"\s", value):
         return False
@@ -1209,11 +1355,17 @@ class ProviderGateway:
         claude_settings_path: Path,
         source: str = "",
         timeout: float = 90,
+        gemini_external_reader: Callable[[], UsageWindow | None] | None = None,
     ) -> None:
         self._executor = executor
         self._claude_settings_path = Path(claude_settings_path)
         self._source = source if isinstance(source, str) else ""
         self._timeout = timeout
+        self._gemini_external_reader = (
+            read_gemini_external_month
+            if gemini_external_reader is None
+            else gemini_external_reader
+        )
         self._capability_lock = threading.Lock()
         self._capability_state_lock = threading.Lock()
         self._capability_waiters: dict[object, _ProviderRequest] = {}
@@ -1588,6 +1740,33 @@ class ProviderGateway:
                 if physical == "zai"
                 else self._regular_usage(usage_raw, sensitive_values)
             )
+            if runtime == "antigravity":
+                self._check_request(request)
+                try:
+                    external = self._gemini_external_reader()
+                except Exception:  # noqa: BLE001 - this slot stays optional
+                    external = None
+                if (
+                    isinstance(external, UsageWindow)
+                    and len(usage.extras) < MAX_USAGE_EXTRAS
+                ):
+                    usage = replace(
+                        usage,
+                        extras=(
+                            *tuple(
+                                extra
+                                for extra in usage.extras
+                                if extra.provider_id != GEMINI_EXTERNAL_QUOTA_ID
+                            ),
+                            UsageExtra(
+                                external,
+                                provider_id=GEMINI_EXTERNAL_QUOTA_ID,
+                                provider_title=ANTIGRAVITY_QUOTAS[
+                                    GEMINI_EXTERNAL_QUOTA_ID
+                                ],
+                            ),
+                        ),
+                    )
             source = "zai" if physical == "zai" else runtime
             return RuntimeResult(runtime, source, usage)
         except ProcessFailure as exc:
@@ -2134,9 +2313,7 @@ def _format_reset(window: UsageWindow, *, now: datetime | None = None) -> str | 
     except Exception:  # noqa: BLE001 - malformed internal display value fails closed
         return None
 
-    hour = local_reset.hour % 12 or 12
-    period = "AM" if local_reset.hour < 12 else "PM"
-    time_text = f"{hour}:{local_reset.minute:02d}\u202f{period}"
+    time_text = f"{local_reset.hour:02d}:{local_reset.minute:02d}"
     days_until_reset = (local_reset.date() - local_now.date()).days
     if days_until_reset == 0:
         return time_text

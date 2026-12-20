@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4 - 2026-12-20
+
+- Replaced the Antigravity Gemini 4 Argon weekly slot with the Google AI Ultra monthly allowance used by external harnesses such as Pi.
+- Show quota reset times in 24-hour local time (`HH:MM`).
+
 ## 0.1.3 - 2026-11-10
 
 - Added Antigravity polling controls and quota display for Gemini Flash/Pro, Claude/GPT, and the separate Gemini 4 Argon weekly limit.
