@@ -1286,6 +1286,13 @@ def read_pi_google_ai_ultra_token(
     if not pi:
         return None
     try:
+        env = os.environ.copy()
+        env.pop("Z_AI_API_KEY", None)
+        pi_dir = str(Path(pi).parent)
+        current_path = env.get("PATH", "")
+        env["PATH"] = (
+            pi_dir if current_path == "" else pi_dir + os.pathsep + current_path
+        )
         completed = subprocess.run(
             [
                 pi,
@@ -1300,6 +1307,7 @@ def read_pi_google_ai_ultra_token(
             timeout=_GEMINI_EXTERNAL_TIMEOUT,
             check=False,
             start_new_session=True,
+            env=env,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None

@@ -112,7 +112,9 @@ value is the Google AI Ultra monthly allowance for external harnesses such as
 Pi. The indicator reads Pi's `google-ai-ultra` login and shows percentage
 **used**, computed as 100 minus `remainingPercentage`. `pi` is taken from
 `PATH`, or from the nvm default alias when a GNOME session does not include
-it. A missing reading stays `--`. The `agy`
+it. The `pi` process gets that binary's directory first on `PATH`, so
+`#!/usr/bin/env node` uses the matching Node, and it does not receive
+`Z_AI_API_KEY`. A missing reading stays `--`. The `agy`
 CLI reports percentage **remaining**, and CodexBar JSON reports percentage
 **used**. Unavailable or unmeasured windows show `--` in the panel. The menu
 and details list measured windows.

@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -640,7 +640,14 @@ class ProcessResolutionContractTests(unittest.TestCase):
     def test_pi_lookup_uses_nvm_default_when_session_path_misses_pi(self) -> None:
         nvm_pi = self.home / ".nvm/versions/node/v24.14.1/bin/pi"
         _write_executable(nvm_pi)
-        nvm_pi.write_text("#!/bin/sh\nprintf '%s\\n' 'ya29.session'\n")
+        nvm_pi.write_text(
+            "#!/bin/sh\n"
+            'dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)\n'
+            "first=${PATH%%:*}\n"
+            '[ "$first" = "$dir" ] || exit 1\n'
+            '[ "${Z_AI_API_KEY+set}" = set ] && exit 1\n'
+            "printf '%s\\n' 'ya29.session'\n"
+        )
         nvm_pi.chmod(0o755)
         alias = self.home / ".nvm/alias/default"
         alias.parent.mkdir(parents=True, exist_ok=True)
@@ -651,10 +658,24 @@ class ProcessResolutionContractTests(unittest.TestCase):
             indicator.resolve_pi_executable(which=missing, home=self.home),
             str(nvm_pi),
         )
-        self.assertEqual(
-            indicator.read_pi_google_ai_ultra_token(which=missing, home=self.home),
-            "ya29.session",
-        )
+        previous_path = os.environ.get("PATH")
+        previous_key = os.environ.get("Z_AI_API_KEY")
+        os.environ["PATH"] = "/usr/bin"
+        os.environ["Z_AI_API_KEY"] = "ambient-secret"
+        try:
+            self.assertEqual(
+                indicator.read_pi_google_ai_ultra_token(which=missing, home=self.home),
+                "ya29.session",
+            )
+        finally:
+            if previous_path is None:
+                os.environ.pop("PATH", None)
+            else:
+                os.environ["PATH"] = previous_path
+            if previous_key is None:
+                os.environ.pop("Z_AI_API_KEY", None)
+            else:
+                os.environ["Z_AI_API_KEY"] = previous_key
 
         path_pi = self.root / "path-bin" / "pi"
         _write_executable(path_pi)
@@ -1906,7 +1927,10 @@ print(json.dumps([{{
         self.assertIsNotNone(exhausted)
         self.assertEqual(exhausted.percent, 100)
         self.assertIsNone(exhausted.window_minutes)
-        self.assertEqual(exhausted.reset_at, datetime(2027, 1, 1, 8, tzinfo=UTC))
+        self.assertEqual(
+            exhausted.reset_at,
+            datetime.fromisoformat("2027-01-01T08:00:00+00:00"),
+        )
         fractional = indicator.gemini_external_window_from_body(
             b'{"remainingPercentage": 0.3}'
         )
@@ -1985,7 +2009,7 @@ print(json.dumps([{{
         reads: list[str] = []
         external = indicator.UsageWindow(
             percent=100,
-            reset_at=datetime(2027, 1, 1, 8, tzinfo=UTC),
+            reset_at=datetime.fromisoformat("2027-01-01T08:00:00+00:00"),
         )
 
         def reader() -> indicator.UsageWindow:
