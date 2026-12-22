@@ -4,6 +4,7 @@
 
 - Replaced the Antigravity Gemini 4 Argon weekly slot with the Google AI Ultra monthly allowance used by external harnesses such as Pi.
 - Show quota reset times in 24-hour local time (`HH:MM`).
+- Find `pi` from the nvm default alias when the GNOME session PATH does not include it, so the external monthly quota still renders.
 
 ## 0.1.3 - 2026-11-10
 

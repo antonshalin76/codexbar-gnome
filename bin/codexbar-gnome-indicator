@@ -1249,8 +1249,40 @@ class _GeminiExternalNoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def read_pi_google_ai_ultra_token() -> str | None:
-    pi = shutil.which("pi")
+_NVM_DEFAULT_VERSION = re.compile(r"v?(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,3}")
+
+
+def resolve_pi_executable(
+    which: Callable[[str], str | None] = shutil.which,
+    home: Path | None = None,
+) -> str | None:
+    discovered = which("pi")
+    if isinstance(discovered, str) and ProcessExecutor._is_usable(Path(discovered)):
+        return discovered
+    nvm = Path(home or Path.home()) / ".nvm"
+    try:
+        line = (
+            (nvm / "alias" / "default")
+            .read_text(encoding="utf-8")
+            .split("\n", 1)[0]
+            .strip()
+        )
+    except (OSError, UnicodeError):
+        return None
+    if len(line) > 64 or _NVM_DEFAULT_VERSION.fullmatch(line) is None:
+        return None
+    directory = line if line.startswith("v") else "v" + line
+    candidate = nvm / "versions" / "node" / directory / "bin" / "pi"
+    if ProcessExecutor._is_usable(candidate):
+        return str(candidate)
+    return None
+
+
+def read_pi_google_ai_ultra_token(
+    which: Callable[[str], str | None] = shutil.which,
+    home: Path | None = None,
+) -> str | None:
+    pi = resolve_pi_executable(which=which, home=home)
     if not pi:
         return None
     try:

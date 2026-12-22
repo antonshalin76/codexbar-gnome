@@ -637,6 +637,52 @@ class ProcessResolutionContractTests(unittest.TestCase):
         self.assertLessEqual(len(raised.exception.sanitized_message), 512)
         self.assertIn("codexbar", raised.exception.sanitized_message.lower())
 
+    def test_pi_lookup_uses_nvm_default_when_session_path_misses_pi(self) -> None:
+        nvm_pi = self.home / ".nvm/versions/node/v24.14.1/bin/pi"
+        _write_executable(nvm_pi)
+        nvm_pi.write_text("#!/bin/sh\nprintf '%s\\n' 'ya29.session'\n")
+        nvm_pi.chmod(0o755)
+        alias = self.home / ".nvm/alias/default"
+        alias.parent.mkdir(parents=True, exist_ok=True)
+        alias.write_text("24.14.1\n")
+        missing = Mock(return_value=None)
+
+        self.assertEqual(
+            indicator.resolve_pi_executable(which=missing, home=self.home),
+            str(nvm_pi),
+        )
+        self.assertEqual(
+            indicator.read_pi_google_ai_ultra_token(which=missing, home=self.home),
+            "ya29.session",
+        )
+
+        path_pi = self.root / "path-bin" / "pi"
+        _write_executable(path_pi)
+        self.assertEqual(
+            indicator.resolve_pi_executable(
+                which=lambda _name: str(path_pi), home=self.home
+            ),
+            str(path_pi),
+        )
+
+        prefixed = self.home / ".nvm/versions/node/v20.11.0/bin/pi"
+        _write_executable(prefixed)
+        alias.write_text("v20.11.0\n")
+        self.assertEqual(
+            indicator.resolve_pi_executable(which=missing, home=self.home),
+            str(prefixed),
+        )
+
+        alias.write_text("9.9.9\n")
+        self.assertIsNone(
+            indicator.resolve_pi_executable(which=missing, home=self.home)
+        )
+        for rejected in ("", "lts/*", "../etc", "v24.14.1/../../tmp", "node"):
+            alias.write_text(rejected + "\n")
+            self.assertIsNone(
+                indicator.resolve_pi_executable(which=missing, home=self.home)
+            )
+
 
 class _GatewayTestCase(unittest.TestCase):
     def setUp(self) -> None:

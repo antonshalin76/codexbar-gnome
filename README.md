@@ -110,8 +110,9 @@ Gemini 5-hour, Gemini weekly, Claude 5-hour, Claude weekly, Gemini external mont
 The Claude values come from Antigravity's shared Claude/GPT quota. The fifth
 value is the Google AI Ultra monthly allowance for external harnesses such as
 Pi. The indicator reads Pi's `google-ai-ultra` login and shows percentage
-**used**, computed as 100 minus `remainingPercentage`. A missing reading stays
-`--`. The `agy`
+**used**, computed as 100 minus `remainingPercentage`. `pi` is taken from
+`PATH`, or from the nvm default alias when a GNOME session does not include
+it. A missing reading stays `--`. The `agy`
 CLI reports percentage **remaining**, and CodexBar JSON reports percentage
 **used**. Unavailable or unmeasured windows show `--` in the panel. The menu
 and details list measured windows.
