@@ -1313,15 +1313,15 @@ def read_pi_google_ai_ultra_token(
         return None
     if completed.returncode != 0:
         return None
+    raw = completed.stdout[: _GEMINI_EXTERNAL_TOKEN_CAP + 2]
+    first_line = raw.split(b"\n", 1)[0].removesuffix(b"\r")
+    if len(first_line) > _GEMINI_EXTERNAL_TOKEN_CAP:
+        return None
     try:
-        line = (
-            completed.stdout[:_GEMINI_EXTERNAL_TOKEN_CAP]
-            .split(b"\n", 1)[0]
-            .decode("utf-8")
-        )
+        token = first_line.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    token = line.removesuffix("\r").strip()
+    token = token.strip()
     if _bearer_rejected(token):
         return None
     return token

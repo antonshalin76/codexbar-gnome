@@ -704,6 +704,34 @@ class ProcessResolutionContractTests(unittest.TestCase):
                 indicator.resolve_pi_executable(which=missing, home=self.home)
             )
 
+    def test_pi_token_rejects_first_line_over_cap(self) -> None:
+        pi = self.root / "path-bin" / "pi"
+        _write_executable(pi)
+        cap = indicator._GEMINI_EXTERNAL_TOKEN_CAP
+        exact = b"ya29." + b"a" * (cap - len(b"ya29."))
+        self.assertEqual(len(exact), cap)
+
+        def install(payload: bytes) -> None:
+            pi.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                f"sys.stdout.buffer.write({payload!r})\n"
+            )
+            pi.chmod(0o755)
+
+        def read_token() -> str | None:
+            return indicator.read_pi_google_ai_ultra_token(
+                which=lambda _name: str(pi),
+                home=self.home,
+            )
+
+        install(exact + b"\n")
+        self.assertEqual(read_token(), exact.decode("ascii"))
+        install(exact + b"\r\n")
+        self.assertEqual(read_token(), exact.decode("ascii"))
+        install(exact + b" dirty\n")
+        self.assertIsNone(read_token())
+
 
 class _GatewayTestCase(unittest.TestCase):
     def setUp(self) -> None:
